@@ -19,9 +19,9 @@ use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CON
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, IsWindow,
     PeekMessageW, PostQuitMessage, RegisterClassW, ShowWindow, TranslateMessage,
-    CW_USEDEFAULT, MSG, PM_REMOVE, SW_SHOW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE,
-    WM_DESTROY, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_RBUTTONDOWN,
-    WM_RBUTTONUP, WM_SIZE, WNDCLASSW,
+    CW_USEDEFAULT, MSG, PM_REMOVE, SW_SHOW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CHAR, WM_CLOSE,
+    WM_DESTROY, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT,
+    WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETFOCUS, WM_SIZE, WNDCLASSW,
 };
 
 /// Event tags returned by `kd_window_poll`; queried with `kd_event_int`.
@@ -30,6 +30,7 @@ pub const TAG_CLOSE: i64 = 1;
 pub const TAG_MOUSE_MOVE: i64 = 2;
 pub const TAG_MOUSE_DOWN: i64 = 3;
 pub const TAG_MOUSE_UP: i64 = 4;
+pub const TAG_KEY_CHAR: i64 = 5;
 
 /// Host-side record for one live window. `framebuffer` holds one BGRA u32
 /// per pixel (draw.rs); `pending_text` is rasterized at paint time; the
@@ -40,6 +41,12 @@ pub(crate) struct WindowSlot {
     event_tag: i64,
     event_x: i64,
     event_y: i64,
+    event_char: i64,
+    focused: bool,
+    /// Typed characters waiting to be polled. Chars queue (keystrokes
+    /// must not be dropped); mouse events coalesce into the single slot
+    /// above (only the latest position matters).
+    pending_chars: std::collections::VecDeque<i64>,
     pub(crate) width: i64,
     pub(crate) height: i64,
     pub(crate) framebuffer: Vec<u32>,
@@ -98,6 +105,15 @@ unsafe extern "system" fn wnd_proc(
             queue_mouse(hwnd, message, lparam.0);
             DefWindowProcW(hwnd, message, wparam, lparam)
         }
+        WM_CHAR => {
+            queue_char(hwnd, wparam.0);
+            DefWindowProcW(hwnd, message, wparam, lparam)
+        }
+        WM_SETFOCUS | WM_KILLFOCUS => {
+            let focused = message == WM_SETFOCUS;
+            set_focus(hwnd, focused);
+            DefWindowProcW(hwnd, message, wparam, lparam)
+        }
         _ => DefWindowProcW(hwnd, message, wparam, lparam),
     }
 }
@@ -117,6 +133,31 @@ fn queue_mouse(target: HWND, message: u32, lparam: isize) {
             };
             slot.event_x = x;
             slot.event_y = y;
+            return;
+        }
+    }
+}
+
+/// Record the latest keyboard character for the owning window (polling
+/// model: the app reads them out at the next `kd_window_poll`). Chars
+/// queue so fast typing never drops a keystroke; mouse fields are left
+/// alone — a key event has no position.
+fn queue_char(target: HWND, code: usize) {
+    let mut windows = table().lock().unwrap();
+    for slot in windows.values_mut() {
+        if slot.hwnd() == target {
+            slot.pending_chars.push_back(code as i64);
+            return;
+        }
+    }
+}
+
+/// Track keyboard focus from WM_SETFOCUS/WM_KILLFOCUS.
+fn set_focus(target: HWND, focused: bool) {
+    let mut windows = table().lock().unwrap();
+    for slot in windows.values_mut() {
+        if slot.hwnd() == target {
+            slot.focused = focused;
             return;
         }
     }
@@ -226,6 +267,9 @@ pub unsafe extern "C" fn kd_window_create(
             event_tag: TAG_NONE,
             event_x: 0,
             event_y: 0,
+            event_char: 0,
+            focused: false,
+            pending_chars: std::collections::VecDeque::new(),
         },
     );
     handle
@@ -256,7 +300,7 @@ pub unsafe extern "C" fn kd_window_request_close(handle: i64) {
 
 /// Pump the Win32 message queue and return the next event tag for the
 /// app to query: 0 = no event, 1 = close, 2 = mouse move, 3 = mouse
-/// down, 4 = mouse up. The queued event is kept until the app queries it
+/// down, 4 = mouse up, 5 = key char. The queued event is kept until the app queries it
 /// with `kd_event_int`. The Kyro app owns the loop; this only dispatches
 /// what Windows queued between calls (polling model, ADR-0001).
 #[no_mangle]
@@ -264,7 +308,12 @@ pub unsafe extern "C" fn kd_window_poll(handle: i64) -> i64 {
     pump_messages();
     with_slot(handle, |slot| {
         // A queued input event drains before the close flag so input is
-        // never lost to a close that arrives the same frame.
+        // never lost to a close that arrives the same frame. Chars come
+        // first, then the single mouse slot.
+        if let Some(code) = slot.pending_chars.pop_front() {
+            slot.event_char = code;
+            return TAG_KEY_CHAR;
+        }
         let tag = core::mem::take(&mut slot.event_tag);
         if tag != TAG_NONE {
             tag
@@ -277,16 +326,24 @@ pub unsafe extern "C" fn kd_window_poll(handle: i64) -> i64 {
     .unwrap_or(TAG_NONE)
 }
 
-/// Read a field of the most recent event: 0 = x, 1 = y. Dead handles
-/// and unknown fields read as 0.
+/// Read a field of the most recent event: 0 = x, 1 = y, 2 = key char
+/// code. Dead handles and unknown fields read as 0.
 #[no_mangle]
 pub unsafe extern "C" fn kd_event_int(handle: i64, field: i64) -> i64 {
     with_slot(handle, |slot| match field {
         0 => slot.event_x,
         1 => slot.event_y,
+        2 => slot.event_char,
         _ => 0,
     })
     .unwrap_or(0)
+}
+
+/// Whether the window currently has keyboard focus (from
+/// WM_SETFOCUS/WM_KILLFOCUS). Dead handles read as false.
+#[no_mangle]
+pub unsafe extern "C" fn kd_window_focus(handle: i64) -> bool {
+    with_slot(handle, |slot| slot.focused).unwrap_or(false)
 }
 
 /// Read the window's current size: 0 = width, 1 = height (physical

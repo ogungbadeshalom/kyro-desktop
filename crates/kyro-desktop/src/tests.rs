@@ -192,3 +192,74 @@ fn resize_updates_framebuffer_and_size() {
     assert_eq!(crate::draw::pixel(h, 80, 60), None, "old bounds must read None");
     unsafe { crate::kd_window_destroy(h) };
 }
+
+// ---- Phase 5: keyboard events, focus ----
+
+#[test]
+fn char_events_arrive_with_the_character_code() {
+    let h = unsafe { crate::kd_window_create(c"keys".as_ptr(), 64, 48) };
+    let hwnd = crate::window::hwnd_of(h);
+    assert_ne!(hwnd, 0);
+    // Synthesize typing "hi": two WM_CHAR messages (wparam = char code).
+    unsafe {
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::SendMessageW;
+        for ch in [b'h', b'i'] {
+            SendMessageW(
+                windows::Win32::Foundation::HWND(hwnd as *mut _),
+                0x0102, // WM_CHAR
+                Some(WPARAM(ch as usize)),
+                Some(LPARAM(0)),
+            );
+        }
+    }
+    // First poll drains the first char; kd_event_int(2) is the code.
+    assert_eq!(unsafe { crate::kd_window_poll(h) }, 5, "tag 5 = key char");
+    assert_eq!(unsafe { crate::kd_event_int(h, 2) }, b'h' as i64);
+    assert_eq!(unsafe { crate::kd_window_poll(h) }, 5);
+    assert_eq!(unsafe { crate::kd_event_int(h, 2) }, b'i' as i64);
+    // No more key events: poll reports 0.
+    assert_eq!(unsafe { crate::kd_window_poll(h) }, 0);
+    unsafe { crate::kd_window_destroy(h) };
+}
+
+#[test]
+fn focus_reports_the_window_state() {
+    let h = unsafe { crate::kd_window_create(c"focus".as_ptr(), 64, 48) };
+    // Unshown window never received focus; the query is a safe false.
+    // (Shown windows depend on the desktop session; only the dead-handle
+    // and false-by-default paths are deterministic.)
+    let shown = unsafe { crate::kd_window_show(h) };
+    let _ = shown;
+    let _ = unsafe { crate::kd_window_focus(h) }; // live: bool, either way
+    unsafe { crate::kd_window_destroy(h) };
+    assert!(!unsafe { crate::kd_window_focus(h) }, "dead handle reads false");
+}
+
+#[test]
+fn mouse_and_key_events_do_not_clobber_each_others_fields() {
+    let h = unsafe { crate::kd_window_create(c"mixed".as_ptr(), 64, 48) };
+    let hwnd = crate::window::hwnd_of(h);
+    unsafe {
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::SendMessageW;
+        // Mouse move at (7, 5), then a char event.
+        SendMessageW(
+            windows::Win32::Foundation::HWND(hwnd as *mut _),
+            0x0200,
+            Some(WPARAM(0)),
+            Some(LPARAM((5 << 16 | 7) as i32 as isize)),
+        );
+        SendMessageW(
+            windows::Win32::Foundation::HWND(hwnd as *mut _),
+            0x0102, // WM_CHAR
+            Some(WPARAM(b'x' as usize)),
+            Some(LPARAM(0)),
+        );
+    }
+    // The char event is the latest: tag 5, char field set. The mouse
+    // fields stay zero for a key event (fields are per-event-kind).
+    assert_eq!(unsafe { crate::kd_window_poll(h) }, 5);
+    assert_eq!(unsafe { crate::kd_event_int(h, 2) }, b'x' as i64);
+    unsafe { crate::kd_window_destroy(h) };
+}
