@@ -47,8 +47,12 @@ pub(crate) struct WindowSlot {
     /// must not be dropped); mouse events coalesce into the single slot
     /// above (only the latest position matters).
     pending_chars: std::collections::VecDeque<i64>,
-    pub(crate) width: i64,
-    pub(crate) height: i64,
+    /// Cached host-produced strings (Phase 6): the picked file path, the
+    /// clipboard text, or the current file line — fetched via
+    /// `kd_slot_text`; `result_lines` holds a kd_file_read split.
+    pub(crate) result_text: String,
+    pub(crate) result_lines: Vec<String>,
+    pub(crate) width: i64,    pub(crate) height: i64,
     pub(crate) framebuffer: Vec<u32>,
 }
 
@@ -270,6 +274,8 @@ pub unsafe extern "C" fn kd_window_create(
             event_char: 0,
             focused: false,
             pending_chars: std::collections::VecDeque::new(),
+            result_text: String::new(),
+            result_lines: Vec::new(),
         },
     );
     handle

@@ -31,9 +31,17 @@ delivered by callback.
 
 ## Consequences
 
-- Both sides compile independently; only the ~30-function list is a
+- Both sides compile independently; only the ~40-function list is a
   contract, versioned by `kd_version()`.
 - Everything is `Int`/`Float`/`Bool`/`const char*` — no structs by value,
   so no ABI padding questions.
 - Polling means the app owns the loop; the host never calls into Kyro,
   keeping the boundary one-way.
+- **Amendment (Phase 6, strings out of the host):** a handful of
+  functions (`kd_slot_text` and friends) *return* `const char*` — a
+  pointer borrowed from the host's slot cache, valid until the next
+  cache-rewriting call. The Kyro compiler makes this safe by copying the
+  bytes at the call site (`kyro_str_copy` in the generated runtime), so
+  Kyro code never dereferences host memory and the host never frees
+  Kyro-owned buffers. One-way ownership of memory survives; only the
+  pointer direction changed.

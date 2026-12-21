@@ -273,3 +273,90 @@ fn mouse_and_key_events_do_not_clobber_each_others_fields() {
     assert_eq!(unsafe { crate::kd_event_int(h, 2) }, b'x' as i64);
     unsafe { crate::kd_window_destroy(h) };
 }
+
+// ---- Phase 6: native OS integration ----
+
+/// kd_slot_text borrows the slot's cached result string; empty by
+/// default and safe on dead handles.
+#[test]
+fn slot_text_reads_the_cached_result() {
+    let h = unsafe { crate::kd_window_create(c"slot".as_ptr(), 32, 24) };
+    let empty = unsafe { core::ffi::CStr::from_ptr(crate::kd_slot_text(h)) };
+    assert_eq!(empty.to_str().unwrap(), "");
+    unsafe { crate::kd_window_destroy(h) };
+    // Dead handle: an empty borrowed string.
+    let dead = unsafe { core::ffi::CStr::from_ptr(crate::kd_slot_text(h)) };
+    assert_eq!(dead.to_str().unwrap(), "");
+}
+
+/// kd_file_read splits a real file into cached lines; kd_slot_line
+/// stages each one into the same cache kd_slot_text reads.
+#[test]
+fn file_read_splits_lines_for_slot_fetch() {
+    let dir = std::env::temp_dir().join("kyro_desktop_phase6_test");
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("lines.txt");
+    std::fs::write(&path, "alpha\nbeta\ngamma\n").unwrap();
+
+    let h = unsafe { crate::kd_window_create(c"fileread".as_ptr(), 32, 24) };
+    let path_c = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
+    assert!(unsafe { crate::kd_file_read(h, path_c.as_ptr()) }, "an existing file reads");
+    assert_eq!(unsafe { crate::kd_slot_line_count(h) }, 3, "trailing newline makes 3 lines");
+
+    for (index, expected) in [(0, "alpha"), (1, "beta"), (2, "gamma")] {
+        assert!(unsafe { crate::kd_slot_line(h, index) }, "line {index} must stage");
+        let line = unsafe { core::ffi::CStr::from_ptr(crate::kd_slot_text(h)) };
+        assert_eq!(line.to_str().unwrap(), expected, "line {index} content");
+    }
+    // Out of range: false and an empty cache.
+    assert!(!unsafe { crate::kd_slot_line(h, 3) });
+    let empty = unsafe { core::ffi::CStr::from_ptr(crate::kd_slot_text(h)) };
+    assert_eq!(empty.to_str().unwrap(), "");
+
+    // A missing file reports false without poisoning the cache.
+    let missing = std::ffi::CString::new(dir.join("nope.txt").to_str().unwrap()).unwrap();
+    assert!(!unsafe { crate::kd_file_read(h, missing.as_ptr()) });
+    assert_eq!(unsafe { crate::kd_slot_line_count(h) }, 0);
+
+    std::fs::remove_dir_all(&dir).unwrap();
+    unsafe { crate::kd_window_destroy(h) };
+}
+
+/// kd_file_open on a dead handle is a safe false (the real dialog is
+/// verified end-to-end in the kyro repo's viewer example).
+#[test]
+fn file_open_on_a_dead_handle_is_false() {
+    assert!(!unsafe { crate::kd_file_open(9999) });
+}
+
+/// Clipboard round-trip: write text, read it back into the slot cache.
+/// Skipped when another process holds the clipboard open.
+#[test]
+fn clipboard_write_then_read_round_trips() {
+    let text = std::ffi::CString::new("kyro clipboard").unwrap();
+    let wrote = unsafe { crate::kd_clipboard_write(text.as_ptr()) };
+    if !wrote {
+        return; // clipboard contended; not a failure of our code
+    }
+    assert!(unsafe { crate::kd_clipboard_has_text() });
+    let h = unsafe { crate::kd_window_create(c"clip".as_ptr(), 32, 24) };
+    assert!(unsafe { crate::kd_clipboard_read(h) });
+    let text = unsafe { core::ffi::CStr::from_ptr(crate::kd_slot_text(h)) };
+    assert_eq!(text.to_str().unwrap(), "kyro clipboard");
+    unsafe { crate::kd_window_destroy(h) };
+}
+
+/// System colors are valid 0xRRGGBB values and the text/face pair is
+/// distinct (face is gray, text is near-black on every stock theme).
+#[test]
+fn system_colors_are_valid_0xrrggbb_values() {
+    let face = unsafe { crate::kd_system_color(0) };
+    let text = unsafe { crate::kd_system_color(5) };
+    for color in [face, text, unsafe { crate::kd_system_color(1) }, unsafe { crate::kd_system_color(3) }] {
+        assert!((0..=0xFFFFFF).contains(&color), "color must be 0xRRGGBB, got {color:#x}");
+    }
+    assert_ne!(face, text, "face and text colors must differ on a readable theme");
+    // Unknown index falls back to face.
+    assert_eq!(unsafe { crate::kd_system_color(99) }, face);
+}
+

@@ -32,3 +32,10 @@ pub use draw::{
     kd_draw_clear, kd_draw_line, kd_draw_present, kd_draw_rect, kd_draw_text, kd_frame_wait,
     kd_text_width,
 };
+
+mod os;
+
+pub use os::{
+    kd_alert, kd_clipboard_has_text, kd_clipboard_read, kd_clipboard_write, kd_file_open,
+    kd_file_read, kd_slot_line, kd_slot_line_count, kd_slot_text, kd_system_color,
+};

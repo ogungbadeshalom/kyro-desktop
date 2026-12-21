@@ -87,8 +87,25 @@ until Kyro can call one C function from this library.
 
 ## Phase 6 — Native OS integration
 
-- [ ] File dialogs, clipboard, system colors, high-DPI awareness.
-- Exit criteria: open-file dialog feeding a Kyro text viewer.
+- [x] Strings out of the host: the ABI's borrowed-pointer-return pattern
+      (ADR-0001 amendment). `extern fn ... -> String` is legal Kyro; the
+      native call site copies the host's pointer at once
+      (`kyro_str_copy`), so Kyro never holds host memory.
+- [x] File dialogs (`kd_file_open` → native GetOpenFileName, path in the
+      slot cache), file reading (`kd_file_read` splits into cached lines
+      host-side — Kyro has no substring yet; `kd_slot_line`,
+      `kd_slot_line_count`, `kd_slot_text` fetch), clipboard
+      (`kd_clipboard_has_text/read/write`), system colors
+      (`kd_system_color`: face, document background, caption, selection,
+      hover, text), message boxes (`kd_alert`).
+- [x] Compiler: extern-returning-String support across semantics, IR
+      validation, and codegen (call the host, then copy) with native
+      round-trip tests; host slot cache with borrowed-pointer fetch.
+- Exit criteria: open-file dialog feeding a Kyro text viewer. **Met** —
+      `examples/viewer` in the kyro repo: Open button pops the real
+      native dialog, picking a file draws its lines; verified end-to-end
+      via `kyro build` + synthetic-message automation (dialog screenshot
+      and loaded viewer captured).
 
 ## Phase 7 — Performance and stability
 
