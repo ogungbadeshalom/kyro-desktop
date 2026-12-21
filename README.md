@@ -23,8 +23,9 @@ Docs: [docs/architecture.md](docs/architecture.md) —
 [ADR-0001](docs/decisions/0001-c-abi-host-boundary.md) —
 [ADR-0002](docs/decisions/0002-windows-rs-dependency.md).
 
-Status: Phase 1 (first window) complete — a Kyro app opens a real,
-closable Win32 window. The compiler side (extern
+Status: Phase 2 (GDI rendering) complete — a Kyro app opens a real
+window, draws animated rectangles, text, and lines at ~60 fps, and
+closes cleanly. The compiler side (extern
 declarations in Kyro) lives in the [kyro](https://github.com/ogungbadeshalom/kyro)
 repo.
 

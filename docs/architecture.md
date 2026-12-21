@@ -44,10 +44,11 @@ The Kyro side and the Rust host meet at a **small stable C ABI**:
 
 ## Renderer
 
-Phase 2-3 ships a **GDI renderer** (present through the window DC):
-rectangles, lines, text, color. Direct2D (GPU compositing) comes later
-**behind the same ABI** — draw calls are backend-agnostic on the Kyro side,
-so switching renderers never changes Kyro code.
+Phase 2 ships a **GDI renderer** (present through the window DC):
+rectangles, lines, text, color — drawn into a per-window 32bpp DIB
+framebuffer; `WM_PAINT` blits it with SRCCOPY. Direct2D (GPU compositing)
+comes later **behind the same ABI** — draw calls are backend-agnostic on
+the Kyro side, so switching renderers never changes Kyro code.
 
 ## Why not the alternatives
 

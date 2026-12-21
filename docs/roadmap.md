@@ -32,11 +32,20 @@ until Kyro can call one C function from this library.
 
 ## Phase 2 — Rendering foundation (GDI)
 
-- [ ] `kd_draw_clear`, `kd_draw_rect`, `kd_draw_line`, `kd_draw_text`,
-      `kd_draw_present` (swap/present semantics).
-- [ ] Paint driven by the event pump; resize handling.
-- Exit criteria: animated rectangles at a stable frame rate; input latency
-  measured (keydown -> pixel change).
+- [x] `kd_draw_clear`, `kd_draw_rect`, `kd_draw_line`, `kd_draw_text`,
+      `kd_draw_present` (present = mark dirty + pump so the frame lands
+      inside the call), `kd_frame_wait` for frame pacing,
+      `kd_event_int` for polled event coordinates.
+- [x] Paint driven by the event pump: `WM_PAINT` blits the DIB framebuffer
+      with SRCCOPY; draw calls write straight into the framebuffer and
+      invalidate. (Resize handling deferred to Phase 3, with layout.)
+- [x] Hex integer literals (`0x101820`) in the Kyro compiler — needed for
+      colors; lexer E0103 on bare `0x`, parser hex-aware.
+- [x] `examples/paint/main.kyro`: three bouncing rects, text label,
+      divider, click counting, ~60 fps pacing.
+- Exit criteria: animated rectangles at a stable frame rate (**met** —
+  verified end-to-end via `kyro build` + screenshot frames); input latency
+  measured (**deferred to Phase 7**, with the profiling harness).
 
 ## Phase 3 — Layout
 

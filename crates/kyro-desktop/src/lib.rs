@@ -21,4 +21,11 @@ mod tests;
 
 mod window;
 
-pub use window::{kd_window_create, kd_window_destroy, kd_window_poll, kd_window_request_close, kd_window_should_close, kd_window_show};
+pub use window::{
+    kd_event_int, kd_window_create, kd_window_destroy, kd_window_poll, kd_window_request_close,
+    kd_window_should_close, kd_window_show,
+};
+
+mod draw;
+
+pub use draw::{kd_draw_clear, kd_draw_line, kd_draw_present, kd_draw_rect, kd_draw_text, kd_frame_wait};

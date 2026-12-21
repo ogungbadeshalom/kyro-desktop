@@ -20,17 +20,29 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, IsWindow,
     PeekMessageW, PostQuitMessage, RegisterClassW, ShowWindow, TranslateMessage,
     CW_USEDEFAULT, MSG, PM_REMOVE, SW_SHOW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE,
-    WM_DESTROY, WNDCLASSW,
+    WM_DESTROY, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_RBUTTONDOWN,
+    WM_RBUTTONUP, WNDCLASSW,
 };
 
-/// Host-side record for one live window. GDI surface state joins this in
-/// Phase 2 (framebuffer, draw calls); Phase 1 only needs the HWND and the
-/// close flag. HWND is a raw pointer, so the table is the single
-/// authority for it (wrapped, never aliased across threads by Kyro — the
-/// ABI is called from one thread per process, the app's main thread).
-struct WindowSlot {
+/// Event tags returned by `kd_window_poll`; queried with `kd_event_int`.
+pub const TAG_NONE: i64 = 0;
+pub const TAG_CLOSE: i64 = 1;
+pub const TAG_MOUSE_MOVE: i64 = 2;
+pub const TAG_MOUSE_DOWN: i64 = 3;
+pub const TAG_MOUSE_UP: i64 = 4;
+
+/// Host-side record for one live window. `framebuffer` holds one BGRA u32
+/// per pixel (draw.rs); `pending_text` is rasterized at paint time; the
+/// event fields hold the most recent queued event until the app polls it.
+pub(crate) struct WindowSlot {
     hwnd: isize,
     should_close: bool,
+    event_tag: i64,
+    event_x: i64,
+    event_y: i64,
+    pub(crate) width: i64,
+    pub(crate) height: i64,
+    pub(crate) framebuffer: Vec<u32>,
 }
 
 /// Handle table: Kyro-visible i64 (always nonzero) -> window record.
@@ -39,7 +51,7 @@ static WINDOWS: OnceLock<Mutex<HashMap<i64, WindowSlot>>> = OnceLock::new();
 /// Next handle value; monotonically increasing, so handles never repeat.
 static NEXT_HANDLE: Mutex<i64> = Mutex::new(1);
 
-fn table() -> &'static Mutex<HashMap<i64, WindowSlot>> {
+pub(crate) fn table() -> &'static Mutex<HashMap<i64, WindowSlot>> {
     WINDOWS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -72,7 +84,35 @@ unsafe extern "system" fn wnd_proc(
             PostQuitMessage(0);
             LRESULT(0)
         }
+        WM_PAINT => {
+            crate::draw::paint(hwnd);
+            LRESULT(0)
+        }
+        WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONDOWN | WM_RBUTTONUP => {
+            queue_mouse(hwnd, message, lparam.0);
+            DefWindowProcW(hwnd, message, wparam, lparam)
+        }
         _ => DefWindowProcW(hwnd, message, wparam, lparam),
+    }
+}
+
+/// Record the latest mouse event for the owning window (polling model:
+/// the app reads it out at the next `kd_window_poll`).
+fn queue_mouse(target: HWND, message: u32, lparam: isize) {
+    let x = (lparam & 0xFFFF) as i16 as i64;
+    let y = ((lparam >> 16) & 0xFFFF) as i16 as i64;
+    let mut windows = table().lock().unwrap();
+    for slot in windows.values_mut() {
+        if slot.hwnd() == target {
+            slot.event_tag = match message {
+                WM_MOUSEMOVE => TAG_MOUSE_MOVE,
+                WM_LBUTTONDOWN | WM_RBUTTONDOWN => TAG_MOUSE_DOWN,
+                _ => TAG_MOUSE_UP,
+            };
+            slot.event_x = x;
+            slot.event_y = y;
+            return;
+        }
     }
 }
 
@@ -110,7 +150,7 @@ fn class_and_dpi() {
 
 /// Read a one-way UTF-8 C string coming in from Kyro. The pointer is
 /// borrowed for this call only (strings never cross back out).
-unsafe fn read_string(pointer: *const core::ffi::c_char) -> String {
+pub(crate) unsafe fn read_string(pointer: *const core::ffi::c_char) -> String {
     if pointer.is_null() {
         return String::new();
     }
@@ -149,11 +189,19 @@ pub unsafe extern "C" fn kd_window_create(
     .expect("CreateWindowExW failed");
 
     let handle = next_handle();
+    let width = width.max(1);
+    let height = height.max(1);
     table().lock().unwrap().insert(
         handle,
         WindowSlot {
             hwnd: hwnd.0 as isize,
             should_close: false,
+            width,
+            height,
+            framebuffer: vec![0xFF00_0000; (width * height) as usize],
+            event_tag: TAG_NONE,
+            event_x: 0,
+            event_y: 0,
         },
     );
     handle
@@ -180,19 +228,49 @@ pub unsafe extern "C" fn kd_window_request_close(handle: i64) {
 }
 
 /// Pump the Win32 message queue and return the next event tag for the
-/// app to query: 0 = no event this frame, 1 = close. The Kyro app owns
-/// the loop; this only dispatches what Windows queued between calls
-/// (polling model, ADR-0001).
+/// app to query: 0 = no event, 1 = close, 2 = mouse move, 3 = mouse
+/// down, 4 = mouse up. The queued event is kept until the app queries it
+/// with `kd_event_int`. The Kyro app owns the loop; this only dispatches
+/// what Windows queued between calls (polling model, ADR-0001).
 #[no_mangle]
 pub unsafe extern "C" fn kd_window_poll(handle: i64) -> i64 {
-    // Dispatch every queued message first so WM_CLOSE is observed.
-    let mut message = MSG::default();
-    while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
-        let _ = TranslateMessage(&message);
-        DispatchMessageW(&message);
-    }
+    pump_messages();
+    with_slot(handle, |slot| {
+        // A queued input event drains before the close flag so input is
+        // never lost to a close that arrives the same frame.
+        let tag = core::mem::take(&mut slot.event_tag);
+        if tag != TAG_NONE {
+            tag
+        } else if slot.should_close {
+            TAG_CLOSE
+        } else {
+            TAG_NONE
+        }
+    })
+    .unwrap_or(TAG_NONE)
+}
 
-    with_slot(handle, |slot| if slot.should_close { 1 } else { 0 }).unwrap_or(0)
+/// Read a field of the most recent event: 0 = x, 1 = y. Dead handles
+/// and unknown fields read as 0.
+#[no_mangle]
+pub unsafe extern "C" fn kd_event_int(handle: i64, field: i64) -> i64 {
+    with_slot(handle, |slot| match field {
+        0 => slot.event_x,
+        1 => slot.event_y,
+        _ => 0,
+    })
+    .unwrap_or(0)
+}
+
+/// Dispatch everything Windows queued between calls.
+pub(crate) fn pump_messages() {
+    let mut message = MSG::default();
+    unsafe {
+        while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
+            let _ = TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+    }
 }
 
 #[no_mangle]
@@ -208,13 +286,20 @@ pub unsafe extern "C" fn kd_window_destroy(handle: i64) {
 }
 
 /// Run the closure against the slot if the handle is live.
-fn with_slot<R>(handle: i64, action: impl FnOnce(&mut WindowSlot) -> R) -> Option<R> {
+pub(crate) fn with_slot<R>(handle: i64, action: impl FnOnce(&mut WindowSlot) -> R) -> Option<R> {
     let mut windows = table().lock().unwrap();
     windows.get_mut(&handle).map(action)
 }
 
 impl WindowSlot {
-    fn hwnd(&self) -> HWND {
+    pub(crate) fn hwnd(&self) -> HWND {
         HWND(self.hwnd as *mut core::ffi::c_void)
     }
+}
+
+/// Test hook: raw HWND for a handle (0 if dead), for sending synthetic
+/// messages in tests.
+#[cfg(test)]
+pub fn hwnd_of(handle: i64) -> isize {
+    with_slot(handle, |slot| slot.hwnd).unwrap_or(0)
 }

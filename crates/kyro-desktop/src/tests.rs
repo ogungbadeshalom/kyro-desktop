@@ -32,3 +32,108 @@ fn window_handles_are_distinct_and_destroyed() {
     assert!(unsafe { crate::kd_window_should_close(b) });
     unsafe { crate::kd_window_destroy(b) };
 }
+
+// ---- Phase 2: framebuffer, drawing, pacing, events ----
+
+/// Color 0xRRGGBB is stored BGRA (alpha 0xFF) in the framebuffer.
+#[test]
+fn framebuffer_clears_to_color() {
+    let h = unsafe { crate::kd_window_create(c"fb".as_ptr(), 32, 24) };
+    assert_ne!(h, 0);
+    unsafe { crate::kd_draw_clear(h, 0x00FF00) };
+    // Green in, green out (BGRA: 0xFF__GG_RR with blue=0).
+    assert_eq!(crate::draw::pixel(h, 0, 0), Some(0xFF00FF00));
+    assert_eq!(crate::draw::pixel(h, 31, 23), Some(0xFF00FF00));
+    unsafe { crate::kd_window_destroy(h) };
+}
+
+#[test]
+fn rect_fills_and_clips() {
+    let h = unsafe { crate::kd_window_create(c"rect".as_ptr(), 32, 24) };
+    unsafe { crate::kd_draw_clear(h, 0xFFFFFF) };
+    unsafe { crate::kd_draw_rect(h, 2, 2, 4, 4, 0xFF0000) };
+    let red = 0xFF0000FF; // BGRA of 0xRRGGBB = 0xFF0000
+    let white = 0xFFFFFFFF;
+    assert_eq!(crate::draw::pixel(h, 3, 3), Some(red));
+    assert_eq!(crate::draw::pixel(h, 5, 5), Some(red));
+    assert_eq!(crate::draw::pixel(h, 1, 1), Some(white));
+    assert_eq!(crate::draw::pixel(h, 6, 6), Some(white));
+    // Entirely off-screen rects must not panic or write.
+    unsafe { crate::kd_draw_rect(h, 100, 100, 8, 8, 0x0000FF) };
+    assert_eq!(crate::draw::pixel(h, 31, 23), Some(white));
+    unsafe { crate::kd_window_destroy(h) };
+}
+
+#[test]
+fn line_reaches_both_endpoints() {
+    let h = unsafe { crate::kd_window_create(c"line".as_ptr(), 32, 24) };
+    unsafe { crate::kd_draw_clear(h, 0x000000) };
+    unsafe { crate::kd_draw_line(h, 0, 0, 10, 10, 0xFFFFFF) };
+    let white = 0xFFFFFFFF;
+    assert_eq!(crate::draw::pixel(h, 0, 0), Some(white));
+    assert_eq!(crate::draw::pixel(h, 10, 10), Some(white));
+    // Off-screen endpoints clip per pixel instead of panicking.
+    unsafe { crate::kd_draw_line(h, -50, -50, 100, 100, 0xFFFFFF) };
+    unsafe { crate::kd_window_destroy(h) };
+}
+
+#[test]
+fn text_writes_pixels() {
+    let h = unsafe { crate::kd_window_create(c"text".as_ptr(), 64, 48) };
+    unsafe { crate::kd_draw_clear(h, 0x000000) };
+    unsafe { crate::kd_draw_text(h, 2, 2, c"Hello".as_ptr()) };
+    // Somewhere in the text region a pixel must have been touched.
+    let mut touched = false;
+    'scan: for y in 0..24 {
+        for x in 0..64 {
+            if crate::draw::pixel(h, x, y) != Some(0xFF000000) {
+                touched = true;
+                break 'scan;
+            }
+        }
+    }
+    assert!(touched, "text must change at least one pixel");
+    // Null or empty text is a safe no-op.
+    unsafe { crate::kd_draw_text(h, 2, 2, std::ptr::null()) };
+    unsafe { crate::kd_window_destroy(h) };
+}
+
+#[test]
+fn present_and_frame_wait_do_not_crash() {
+    let h = unsafe { crate::kd_window_create(c"present".as_ptr(), 16, 16) };
+    unsafe { crate::kd_draw_clear(h, 0x112233) };
+    unsafe { crate::kd_draw_present(h) };
+    let start = std::time::Instant::now();
+    unsafe { crate::kd_frame_wait(5) };
+    assert!(start.elapsed() >= std::time::Duration::from_millis(4), "frame_wait must actually sleep");
+    unsafe { crate::kd_frame_wait(0) }; // no-op
+    unsafe { crate::kd_window_destroy(h) };
+}
+
+#[test]
+fn poll_reports_event_tags_then_close() {
+    let h = unsafe { crate::kd_window_create(c"events".as_ptr(), 16, 16) };
+    // Synthesize a mouse move at (7, 5): WM_MOUSEMOVE packs y<<16 | x.
+    let hwnd = crate::window::hwnd_of(h);
+    assert_ne!(hwnd, 0);
+    unsafe {
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::SendMessageW;
+        SendMessageW(
+            windows::Win32::Foundation::HWND(hwnd as *mut _),
+            0x0200, // WM_MOUSEMOVE
+            Some(WPARAM(0)),
+            Some(LPARAM((5 << 16 | 7) as i32 as isize)),
+        );
+    }
+    unsafe { crate::kd_window_request_close(h) };
+
+    // First poll drains the queued mouse-move tag, second sees close.
+    assert_eq!(unsafe { crate::kd_window_poll(h) }, 2);
+    assert_eq!(unsafe { crate::kd_event_int(h, 0) }, 7, "kd_event_int(0) is mouse x");
+    assert_eq!(unsafe { crate::kd_event_int(h, 1) }, 5, "kd_event_int(1) is mouse y");
+    assert_eq!(unsafe { crate::kd_window_poll(h) }, 1);
+    unsafe { crate::kd_window_destroy(h) };
+    // Dead handle: events read as 0.
+    assert_eq!(unsafe { crate::kd_event_int(h, 0) }, 0);
+}
