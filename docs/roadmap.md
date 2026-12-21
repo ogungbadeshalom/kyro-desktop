@@ -59,15 +59,31 @@ until Kyro can call one C function from this library.
 
 ## Phase 4 — Components
 
-- [ ] Button, label, panel as Kyro-level components built on draw calls;
+- [x] Button, label, panel as Kyro-level components built on draw calls;
       hit-testing via polled mouse events.
 - Exit criteria: clickable button example with hover/press states.
+      **Met** — `examples/button` in the kyro repo, verified by
+      screenshot (hover lighter, press darker).
 
 ## Phase 5 — Styling and interaction
 
-- [ ] Color/pen/brush helpers over the ABI; keyboard focus tracking.
-- Exit criteria: styled form example (labels, text input via polled keys,
-      button).
+- [x] Color helpers: colors are plain 0xRRGGBB ints, so channel math
+      (`shade`) lives in Kyro — no ABI surface needed. Keyboard focus:
+      `kd_window_focus(handle) -> Bool` backed by WM_SETFOCUS/
+      WM_KILLFOCUS tracking.
+- [x] Keyboard input: WM_CHAR becomes poll tag 5 with the character
+      code on `kd_event_int(handle, 2)`. Characters queue (fast typing
+      never drops a keystroke); mouse events still coalesce.
+- [x] Color-correctness fix: the framebuffer packing was R/B-swapped on
+      screen (found with a red/blue probe example; earlier phases had
+      only verified brightness changes, which a swap survives). Unit
+      tests now pin asymmetric red/blue round-trips.
+- Exit criteria: styled form example (labels, text input via polled
+      keys, button). **Met** — `examples/form` in the kyro repo: click
+      to focus the field, type (chars append via `chr`), backspace
+      clears, Submit button with hover/press/submitted states; the
+      entered value prints at close. Verified end-to-end via
+      `kyro build` + synthetic-message screenshots.
 
 ## Phase 6 — Native OS integration
 

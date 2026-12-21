@@ -41,9 +41,14 @@ fn framebuffer_clears_to_color() {
     let h = unsafe { crate::kd_window_create(c"fb".as_ptr(), 32, 24) };
     assert_ne!(h, 0);
     unsafe { crate::kd_draw_clear(h, 0x00FF00) };
-    // Green in, green out (BGRA: 0xFF__GG_RR with blue=0).
+    // Green in, green out (red in bits 16-23, green in 8-15 — probe-
+    // verified packing; green is symmetric so it round-trips either way).
     assert_eq!(crate::draw::pixel(h, 0, 0), Some(0xFF00FF00));
-    assert_eq!(crate::draw::pixel(h, 31, 23), Some(0xFF00FF00));
+    // Asymmetric check: 0x0000FF (pure blue) must NOT come back looking
+    // like red (0xFFFF0000 would be the swapped packing).
+    unsafe { crate::kd_draw_clear(h, 0x0000FF) };
+    assert_eq!(crate::draw::pixel(h, 0, 0), Some(0xFF0000FF));
+    assert_eq!(crate::draw::pixel(h, 31, 23), Some(0xFF0000FF));
     unsafe { crate::kd_window_destroy(h) };
 }
 
@@ -52,8 +57,9 @@ fn rect_fills_and_clips() {
     let h = unsafe { crate::kd_window_create(c"rect".as_ptr(), 32, 24) };
     unsafe { crate::kd_draw_clear(h, 0xFFFFFF) };
     unsafe { crate::kd_draw_rect(h, 2, 2, 4, 4, 0xFF0000) };
-    let red = 0xFF0000FF; // BGRA of 0xRRGGBB = 0xFF0000
-    let white = 0xFFFFFFFF;
+    let red = 0xFFFF0000u32; // 0xRRGGBB 0xFF0000: red in bits 16-23
+    let white = 0xFFFFFFFFu32;
+    let blue = 0xFF0000FFu32;
     assert_eq!(crate::draw::pixel(h, 3, 3), Some(red));
     assert_eq!(crate::draw::pixel(h, 5, 5), Some(red));
     assert_eq!(crate::draw::pixel(h, 1, 1), Some(white));
@@ -61,6 +67,10 @@ fn rect_fills_and_clips() {
     // Entirely off-screen rects must not panic or write.
     unsafe { crate::kd_draw_rect(h, 100, 100, 8, 8, 0x0000FF) };
     assert_eq!(crate::draw::pixel(h, 31, 23), Some(white));
+    assert_eq!(crate::draw::pixel(h, 0, 0), Some(white), "off-screen rect must not write");
+    assert_eq!(crate::draw::pixel(h, 3, 3), Some(red), "red must stay red (not swapped)");
+    unsafe { crate::kd_draw_rect(h, 10, 0, 4, 4, 0x0000FF) };
+    assert_eq!(crate::draw::pixel(h, 11, 1), Some(blue), "blue must stay blue (not swapped)");
     unsafe { crate::kd_window_destroy(h) };
 }
 

@@ -16,12 +16,15 @@ use windows::Win32::Foundation::{COLORREF, SIZE};
 
 use crate::window::{table, with_slot};
 
-/// Convert 0xRRGGBB to the BGRA u32 stored in the framebuffer.
+/// Convert 0xRRGGBB to the framebuffer u32. The DIB blit reads memory
+/// bytes in B,G,R,X order, and a little-endian u32 stores its low byte
+/// first — so blue sits in the low byte and red in bits 16-23. (Verified
+/// with a red/blue probe: the original packing rendered red as blue.)
 fn bgra(color: i64) -> u32 {
     let r = (color >> 16) as u32 & 0xFF;
     let g = (color >> 8) as u32 & 0xFF;
     let b = color as u32 & 0xFF;
-    0xFF00_0000 | b << 16 | g << 8 | r
+    0xFF00_0000 | r << 16 | g << 8 | b
 }
 
 /// Read one pixel for tests: `Some(BGRA)` or None out of bounds.
