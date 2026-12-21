@@ -6,25 +6,29 @@ until Kyro can call one C function from this library.
 
 ## Phase 0 — FFI (compiler side lives in the kyro repo)
 
-- [ ] `extern fn` declarations in Kyro: parser, checker (E0954-class codes),
+- [x] `extern fn` declarations in Kyro: parser, checker (E0954-class codes),
       IR lowering, LLVM `declare` emission, link step including
       `kyro_desktop.lib`.
-- [ ] `kyro-desktop` compiles to a static library with at least one trivial
+- [x] `kyro-desktop` compiles to a static library with at least one trivial
       exported function (`kd_version() -> Int`).
-- [ ] End-to-end test: a Kyro program calls `kd_version`, gets the right
+- [x] End-to-end test: a Kyro program calls `kd_version`, gets the right
       number, prints it.
 - Exit criteria: the existing kyro suite stays green (281+ tests); the new
-  FFI tests pass on the both-repo integration path.
+  FFI tests pass on the both-repo integration path. **Met** (kyro repo at
+  293 tests; `kyro run` fails cleanly on extern programs; E0802 when the
+  host library is missing).
 
 ## Phase 1 — First window
 
-- [ ] `kd_window_create(title, w, h) -> Int`, `kd_window_show`,
-      `kd_window_destroy`, `kd_window_poll(...) -> Int`,
+- [x] `kd_window_create(title, w, h) -> Int`, `kd_window_show`,
+      `kd_window_destroy`, `kd_window_poll(handle) -> Int`,
       `kd_window_should_close`.
-- [ ] Win32 implementation behind the platform-neutral ABI; handle table.
-- [ ] `examples/window/main.kyro`: create, show, pump events until close.
-- Exit criteria: ~40-line Kyro app opens a real window and closes cleanly;
-  startup time and memory baseline recorded.
+- [x] Win32 implementation behind the platform-neutral ABI; handle table.
+- [x] `examples/window/main.kyro`: create, show, pump events until close.
+- Exit criteria: ~40-line Kyro app opens a real window and closes cleanly
+  (**met** — X-button close verified end-to-end via `kyro build`);
+  startup time and memory baseline recorded (**deferred to Phase 2**,
+  where the benchmark harness lands).
 
 ## Phase 2 — Rendering foundation (GDI)
 
