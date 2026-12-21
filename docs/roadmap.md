@@ -52,10 +52,10 @@ until Kyro can call one C function from this library.
 - [x] Text measurement (`kd_text_width`) and resize handling
       (WM_SIZE resizes the framebuffer; `kd_window_size` reports it) —
       no Kyro structs cross the boundary.
-- [ ] Measure/arrange primitives exposed over the ABI (layout math
+- [x] Measure/arrange primitives exposed over the ABI (layout math
       happens in Kyro, rendering in the host).
 - Exit criteria: a box-in-box layout example positions correctly under
-      resize.
+      resize. Verified with `examples/layout` in the kyro repo.
 
 ## Phase 4 — Components
 
