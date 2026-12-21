@@ -18,3 +18,7 @@ pub extern "C" fn kd_version() -> i64 {
 
 #[cfg(test)]
 mod tests;
+
+mod window;
+
+pub use window::{kd_window_create, kd_window_destroy, kd_window_poll, kd_window_request_close, kd_window_should_close, kd_window_show};
