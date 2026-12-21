@@ -1,0 +1,12 @@
+[package]
+name = "kyro-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Native desktop windowing/rendering host for Kyro applications, exposed over a stable C ABI"
+
+[lib]
+# Static library so the Kyro compiler can link `kyro_desktop.lib` directly.
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]

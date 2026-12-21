@@ -1,0 +1,11 @@
+# Rust
+/target/
+Cargo.lock
+
+# Editor
+.vscode/
+.idea/
+
+# OS
+Thumbs.db
+.DS_Store

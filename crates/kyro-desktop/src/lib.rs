@@ -1,0 +1,20 @@
+//! Kyro Desktop host library.
+//!
+//! Exposes a small stable C ABI (see docs/decisions/0001) that Kyro
+//! programs link against: `kd_*` free functions, integer handles, UTF-8
+//! strings one-way. Platform code lives in platform modules; nothing here
+//! is Windows-specific.
+
+/// ABI revision returned by `kd_version`. Bump when the exported surface
+/// changes; the Kyro-side extern declarations pin against this.
+pub const KD_ABI_VERSION: i64 = 1;
+
+/// Returns the ABI revision. The first function every Kyro app calls to
+/// prove the link works end to end.
+#[no_mangle]
+pub extern "C" fn kd_version() -> i64 {
+    KD_ABI_VERSION
+}
+
+#[cfg(test)]
+mod tests;
