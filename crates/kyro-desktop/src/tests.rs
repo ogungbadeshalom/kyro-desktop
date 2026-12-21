@@ -137,3 +137,58 @@ fn poll_reports_event_tags_then_close() {
     // Dead handle: events read as 0.
     assert_eq!(unsafe { crate::kd_event_int(h, 0) }, 0);
 }
+
+// ---- Phase 3: text measurement, window size, resize ----
+
+#[test]
+fn text_width_measures_nonempty_text() {
+    let h = unsafe { crate::kd_window_create(c"measure".as_ptr(), 64, 48) };
+    let w = unsafe { crate::kd_text_width(h, c"Hello".as_ptr()) };
+    assert!(w > 0, "nonempty text must have positive width, got {w}");
+    // Width is monotonic: more text is never narrower.
+    let longer = unsafe { crate::kd_text_width(h, c"Hello!!".as_ptr()) };
+    assert!(longer >= w, "longer text must not measure narrower");
+    unsafe { crate::kd_window_destroy(h) };
+}
+
+#[test]
+fn text_width_handles_dead_handles_and_empty_text() {
+    let h = unsafe { crate::kd_window_create(c"measure2".as_ptr(), 64, 48) };
+    assert_eq!(unsafe { crate::kd_text_width(h, std::ptr::null()) }, 0, "null text measures 0");
+    assert_eq!(unsafe { crate::kd_text_width(h, c"".as_ptr()) }, 0, "empty text measures 0");
+    unsafe { crate::kd_window_destroy(h) };
+    assert_eq!(unsafe { crate::kd_text_width(h, c"Hello".as_ptr()) }, 0, "dead handle measures 0");
+}
+
+#[test]
+fn window_size_reports_initial_size() {
+    let h = unsafe { crate::kd_window_create(c"sized".as_ptr(), 123, 77) };
+    let (w, hgt) = (unsafe { crate::kd_window_size(h, 0) }, unsafe { crate::kd_window_size(h, 1) });
+    assert_eq!((w, hgt), (123, 77), "size fields: 0 = width, 1 = height");
+    unsafe { crate::kd_window_destroy(h) };
+    assert_eq!(unsafe { crate::kd_window_size(h, 0) }, 0, "dead handle reads 0");
+}
+
+#[test]
+fn resize_updates_framebuffer_and_size() {
+    let h = unsafe { crate::kd_window_create(c"resize".as_ptr(), 40, 30) };
+    // Synthesize a WM_SIZE to 80x60 (lparam: height<<16 | width).
+    let hwnd = crate::window::hwnd_of(h);
+    assert_ne!(hwnd, 0);
+    unsafe {
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::SendMessageW;
+        SendMessageW(
+            windows::Win32::Foundation::HWND(hwnd as *mut _),
+            0x0005, // WM_SIZE
+            Some(WPARAM(0)),
+            Some(LPARAM((60 << 16 | 80) as i32 as isize)),
+        );
+    }
+    assert_eq!(unsafe { crate::kd_window_size(h, 0) }, 80, "width must track the resize");
+    assert_eq!(unsafe { crate::kd_window_size(h, 1) }, 60, "height must track the resize");
+    // The framebuffer must have been reallocated to cover the new size.
+    assert_eq!(crate::draw::pixel(h, 79, 59), Some(0xFF00_0000), "new bottom-right pixel must exist");
+    assert_eq!(crate::draw::pixel(h, 80, 60), None, "old bounds must read None");
+    unsafe { crate::kd_window_destroy(h) };
+}

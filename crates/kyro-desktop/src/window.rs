@@ -21,7 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     PeekMessageW, PostQuitMessage, RegisterClassW, ShowWindow, TranslateMessage,
     CW_USEDEFAULT, MSG, PM_REMOVE, SW_SHOW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE,
     WM_DESTROY, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_RBUTTONDOWN,
-    WM_RBUTTONUP, WNDCLASSW,
+    WM_RBUTTONUP, WM_SIZE, WNDCLASSW,
 };
 
 /// Event tags returned by `kd_window_poll`; queried with `kd_event_int`.
@@ -88,6 +88,12 @@ unsafe extern "system" fn wnd_proc(
             crate::draw::paint(hwnd);
             LRESULT(0)
         }
+        WM_SIZE => {
+            // Keep the slot's size and framebuffer in sync with the real
+            // client rect so draw calls and blits cover the window.
+            resize_slot(hwnd, lparam.0);
+            LRESULT(0)
+        }
         WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONDOWN | WM_RBUTTONUP => {
             queue_mouse(hwnd, message, lparam.0);
             DefWindowProcW(hwnd, message, wparam, lparam)
@@ -122,6 +128,24 @@ fn mark_closed(target: HWND) {
     for slot in windows.values_mut() {
         if slot.hwnd() == target {
             slot.should_close = true;
+            return;
+        }
+    }
+}
+
+/// Apply a new client size from WM_SIZE's lparam (height<<16 | width):
+/// grow/shrink the framebuffer, filling new space with opaque black.
+fn resize_slot(target: HWND, lparam: isize) {
+    let w = (lparam & 0xFFFF) as i16 as i64;
+    let h = ((lparam >> 16) & 0xFFFF) as i16 as i64;
+    if w <= 0 || h <= 0 {
+        return; // minimize sends 0x0; keep the last real size
+    }
+    for slot in table().lock().unwrap().values_mut() {
+        if slot.hwnd() == target {
+            slot.width = w;
+            slot.height = h;
+            slot.framebuffer = vec![0xFF00_0000; (w * h) as usize];
             return;
         }
     }
@@ -209,9 +233,12 @@ pub unsafe extern "C" fn kd_window_create(
 
 #[no_mangle]
 pub unsafe extern "C" fn kd_window_show(handle: i64) {
-    with_slot(handle, |slot| {
-        let _ = ShowWindow(slot.hwnd(), SW_SHOW);
-    });
+    // ShowWindow dispatches WM_SIZE/WM_PAINT inline, and their handlers
+    // lock the table — so the lock must be released before showing.
+    let hwnd = table().lock().unwrap().get(&handle).map(|s| s.hwnd());
+    if let Some(hwnd) = hwnd {
+        let _ = ShowWindow(hwnd, SW_SHOW);
+    }
 }
 
 #[no_mangle]
@@ -257,6 +284,18 @@ pub unsafe extern "C" fn kd_event_int(handle: i64, field: i64) -> i64 {
     with_slot(handle, |slot| match field {
         0 => slot.event_x,
         1 => slot.event_y,
+        _ => 0,
+    })
+    .unwrap_or(0)
+}
+
+/// Read the window's current size: 0 = width, 1 = height (physical
+/// pixels). Dead handles and unknown fields read as 0.
+#[no_mangle]
+pub unsafe extern "C" fn kd_window_size(handle: i64, field: i64) -> i64 {
+    with_slot(handle, |slot| match field {
+        0 => slot.width,
+        1 => slot.height,
         _ => 0,
     })
     .unwrap_or(0)

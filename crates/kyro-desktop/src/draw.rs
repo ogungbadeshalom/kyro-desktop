@@ -10,8 +10,9 @@ use windows::Win32::Graphics::Gdi::{
     BeginPaint, BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, EndPaint,
     InvalidateRect, PAINTSTRUCT, SRCCOPY, SetBkMode, SetTextColor, SelectObject, TextOutW,
     BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_USAGE, TRANSPARENT,
+    GetTextExtentPoint32W,
 };
-use windows::Win32::Foundation::COLORREF;
+use windows::Win32::Foundation::{COLORREF, SIZE};
 
 use crate::window::{table, with_slot};
 
@@ -195,6 +196,39 @@ pub unsafe extern "C" fn kd_frame_wait(ms: i64) {
         return;
     }
     std::thread::sleep(std::time::Duration::from_millis(ms as u64));
+}
+
+/// Measure UTF-8 text in the same font `kd_draw_text` renders, so layout
+/// math in Kyro matches what appears on screen. Null/empty text or a
+/// dead handle measure 0.
+#[no_mangle]
+pub unsafe extern "C" fn kd_text_width(handle: i64, text: *const core::ffi::c_char) -> i64 {
+    let text = crate::window::read_string(text);
+    if text.is_empty() {
+        return 0;
+    }
+    let Some(hwnd) = with_slot(handle, |slot| slot.hwnd()) else {
+        return 0;
+    };
+    // Same DC + stock font pair as rasterize_text so metrics match.
+    let wdc = windows::Win32::Graphics::Gdi::GetDC(Some(hwnd));
+    if wdc.is_invalid() {
+        return 0;
+    }
+    let font = windows::Win32::Graphics::Gdi::GetStockObject(
+        windows::Win32::Graphics::Gdi::DEFAULT_GUI_FONT,
+    );
+    let old = SelectObject(wdc, font);
+    let mut size = SIZE::default();
+    let wide: Vec<u16> = text.encode_utf16().collect();
+    let ok = GetTextExtentPoint32W(wdc, &wide, &mut size);
+    let _ = SelectObject(wdc, old);
+    let _ = windows::Win32::Graphics::Gdi::ReleaseDC(Some(hwnd), wdc);
+    if ok.as_bool() {
+        size.cx as i64
+    } else {
+        0
+    }
 }
 
 /// Paint handler: blit the framebuffer of the window being painted.
