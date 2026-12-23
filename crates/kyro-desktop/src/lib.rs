@@ -29,7 +29,8 @@ pub use window::{
 mod draw;
 
 pub use draw::{
-    kd_draw_clear, kd_draw_line, kd_draw_present, kd_draw_rect, kd_draw_text, kd_frame_wait,
+    kd_draw_clear, kd_draw_line, kd_draw_present, kd_draw_read_pixel, kd_draw_read_pixels,
+    kd_draw_rect, kd_draw_text, kd_frame_wait,
     kd_text_width,
 };
 

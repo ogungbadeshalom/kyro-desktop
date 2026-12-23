@@ -137,6 +137,13 @@ until Kyro can call one C function from this library.
       entry's directory; any save rebuilds and relaunches, and a failed
       build keeps the watcher alive. Screenshot-based regression tests
       still open (needs a host pixel-read API).
+- [x] Pixel-read ABI + deterministic checksum regression (8c, in the
+      host): `kd_draw_read_pixel(handle, x, y) -> i64` (BGRA word or -1)
+      and `kd_draw_read_pixels` (bulk) read the software framebuffer
+      directly — headless, no image files. A Kyro program draws a fixed
+      scene, sums the pixel words, and prints the total; the kyro repo's
+      native test asserts the exact checksum (394 tests). Host tests
+      29 green (roundtrip, bounds, dead handle).
 
 ## Language side benefits desktop apps (M36a, 2026-12-23)
 

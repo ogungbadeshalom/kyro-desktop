@@ -519,3 +519,56 @@ fn rect_entirely_right_of_client_is_safe() {
     unsafe { crate::kd_window_destroy(h) };
     unsafe { crate::kd_window_destroy(tiny) };
 }
+
+// ---- Phase 8c: kd_draw_read_pixels ----
+
+#[test]
+fn read_pixels_round_trips_a_drawn_rect() {
+    let h = unsafe { crate::kd_window_create(c"rp".as_ptr(), 16, 12) };
+    assert_ne!(h, 0);
+    unsafe { crate::kd_draw_clear(h, 0x112233) };
+    unsafe { crate::kd_draw_rect(h, 2, 2, 4, 4, 0xFF0000) };
+    let mut buf = [0u32; 16 * 12];
+    let n = unsafe { crate::kd_draw_read_pixels(h, buf.as_mut_ptr(), buf.len() as i64) };
+    assert_eq!(n, 16 * 12, "returns the pixel count written");
+    assert_eq!(buf[2 * 16 + 2], crate::draw::pixel(h, 2, 2).unwrap());
+    assert_eq!(buf[2 * 16 + 2] & 0x00FF_0000, 0x00FF_0000, "rect pixel is red");
+    assert_eq!(buf[0], crate::draw::pixel(h, 0, 0).unwrap());
+    unsafe { crate::kd_window_destroy(h) };
+}
+
+#[test]
+fn read_pixels_rejects_a_small_cap_and_a_dead_handle() {
+    let h = unsafe { crate::kd_window_create(c"rp2".as_ptr(), 16, 12) };
+    let mut buf = [0u32; 4];
+    assert_eq!(
+        unsafe { crate::kd_draw_read_pixels(h, buf.as_mut_ptr(), buf.len() as i64) },
+        -1,
+        "cap smaller than width*height reports -1"
+    );
+    unsafe { crate::kd_window_destroy(h) };
+    let mut untouched = [0xAAAAu32; 16 * 12];
+    assert_eq!(
+        unsafe { crate::kd_draw_read_pixels(h, untouched.as_mut_ptr(), untouched.len() as i64) },
+        -1
+    );
+    assert!(untouched.iter().all(|&p| p == 0xAAAA), "dead-handle read writes nothing");
+}
+
+#[test]
+fn read_pixel_returns_the_bgra_word_at_a_point() {
+    let h = unsafe { crate::kd_window_create(c"px".as_ptr(), 8, 6) };
+    assert!(h >= 0);
+    unsafe {
+        crate::kd_draw_clear(h, 0x112233);
+        crate::kd_draw_rect(h, 1, 1, 3, 2, 0xFF0000);
+        let cleared = crate::kd_draw_read_pixel(h, 0, 0);
+        let drawn = crate::kd_draw_read_pixel(h, 2, 2);
+        assert_eq!(cleared as u32, crate::draw::bgra(0x112233));
+        assert_eq!(drawn as u32, crate::draw::bgra(0xFF0000));
+        assert_eq!(crate::kd_draw_read_pixel(h, -1, 0), -1);
+        assert_eq!(crate::kd_draw_read_pixel(h, 8, 0), -1);
+        crate::kd_window_destroy(h);
+        assert_eq!(crate::kd_draw_read_pixel(h, 0, 0), -1);
+    }
+}

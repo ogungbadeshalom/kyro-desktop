@@ -20,7 +20,7 @@ use crate::window::{table, with_slot};
 /// bytes in B,G,R,X order, and a little-endian u32 stores its low byte
 /// first — so blue sits in the low byte and red in bits 16-23. (Verified
 /// with a red/blue probe: the original packing rendered red as blue.)
-fn bgra(color: i64) -> u32 {
+pub(crate) fn bgra(color: i64) -> u32 {
     let r = (color >> 16) as u32 & 0xFF;
     let g = (color >> 8) as u32 & 0xFF;
     let b = color as u32 & 0xFF;
@@ -47,6 +47,45 @@ pub fn pixel(handle: i64, x: i64, y: i64) -> Option<u32> {
 pub unsafe extern "C" fn kd_draw_clear(handle: i64, color: i64) {
     with_slot(handle, |slot| slot.framebuffer.fill(bgra(color)));
     mark_dirty(handle);
+}
+
+/// Copy the framebuffer into a caller buffer (BGRA, one u32 per pixel,
+/// row-major). Returns the number of pixels written, or -1 on a dead
+/// handle or a buffer smaller than `width * height`. Read-only: the
+/// framebuffer itself is untouched (screenshot/regression use).
+#[no_mangle]
+pub unsafe extern "C" fn kd_draw_read_pixels(
+    handle: i64,
+    buffer: *mut u32,
+    cap: i64,
+) -> i64 {
+    with_slot(handle, |slot| {
+        let needed = (slot.width as i64) * (slot.height as i64);
+        if cap < needed {
+            return -1;
+        }
+        for (index, pixel) in slot.framebuffer.iter().enumerate() {
+            buffer.add(index).write_unaligned(*pixel);
+        }
+        needed
+    })
+    .unwrap_or(-1)
+}
+
+/// Read one framebuffer pixel as its BGRA word (or -1 outside the
+/// client area / on a dead handle). The single-pixel form callable
+/// from Kyro programs (`extern fn kd_draw_read_pixel(handle, x, y) ->
+/// Int`); no pointer types cross the language boundary.
+#[no_mangle]
+pub unsafe extern "C" fn kd_draw_read_pixel(handle: i64, x: i64, y: i64) -> i64 {
+    with_slot(handle, |slot| {
+        let (w, h) = (slot.width as i64, slot.height as i64);
+        if x < 0 || y < 0 || x >= w || y >= h {
+            return -1;
+        }
+        slot.framebuffer[(y * w + x) as usize] as i64
+    })
+    .unwrap_or(-1)
 }
 
 /// Fill an axis-aligned rectangle, clipped to the window.
