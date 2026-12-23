@@ -29,10 +29,10 @@ tests, and the Electron/Tauri comparison are published
 ~60 fps target with ~1400 fps uncapped headroom, starts in ~35 ms, and
 soaks clean, against Tauri's ~19.7 MB webview working set and
 Electron's ~262 MB. `examples/viewer` is the exit-criterion app.
-Next: Phase 8 continues (the `kyro new --desktop` template, the
-`kyro dev` hot-reload loop, and the `kd_draw_read_pixel` checksum
-regression tests all shipped; pixel assertions now pin the drawing
-surface) or Phase 9 cross-platform. The language side keeps growing
+Next: Phase 9 cross-platform is scaffolding-complete — CI on Windows
+(full tests) and Linux (type-check with the stub ABI in `src/stubs.rs`,
+28 `kd_*` symbols); real Linux/macOS rendering backends are the
+remaining work. The language side keeps growing
 for real apps: borrowed `&T` parameters (M36a) and file I/O,
 environment, and time builtins (M37–M40: read_file/write_file/
 append_file/file_exists/read_dir/env_get/remove_file/now_unix/

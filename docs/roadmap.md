@@ -157,6 +157,16 @@ until Kyro can call one C function from this library.
 
 ## Phase 9 — Cross-platform
 
+- [x] Linux compile scaffolding (9a, 2026-12-23): the `windows`
+      dependency is target-gated, all four platform modules are
+      `#[cfg(windows)]`, and a stub backend (`src/stubs.rs`, same 28
+      `kd_*` symbols, conservative returns) makes the crate type-check
+      on Linux (`cargo check --target x86_64-unknown-linux-gnu` clean).
+      CI added (`.github/workflows/ci.yml`): windows-latest builds +
+      tests fully; ubuntu-latest `cargo check`s with the stub ABI so
+      symbol drift is caught. Real rendering/GDI stays Windows-only —
+      real Linux/macOS backends behind the same ABI are the remaining
+      work; macOS not yet checked.
 - [ ] Linux (X11/Wayland) and macOS backends behind the same ABI;
       per-platform CI.
 - Exit criteria: the window example builds and runs unchanged on all three
