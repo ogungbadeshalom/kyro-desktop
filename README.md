@@ -34,8 +34,8 @@ Next: Phase 8 continues (the `kyro new --desktop` template, the
 regression tests all shipped; pixel assertions now pin the drawing
 surface) or Phase 9 cross-platform. The language side keeps growing
 for real apps: borrowed `&T` parameters (M36a) and file I/O builtins
-(M37: read_file/write_file/append_file/file_exists). The compiler
-side (extern declarations in Kyro) lives
+(M37–M38: read_file/write_file/append_file/file_exists/read_dir).
+The compiler side (extern declarations in Kyro) lives
 in the [kyro](https://github.com/ogungbadeshalom/kyro) repo.
 
 ## License
