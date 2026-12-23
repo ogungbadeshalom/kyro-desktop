@@ -118,10 +118,13 @@ until Kyro can call one C function from this library.
       safety across the ABI surface, close-then-recreate round trips.
       Regression found and fixed: `kd_draw_rect` panicked on rects
       entirely right of / below the client area (clip underflow).
-- [ ] Benchmarks vs Electron and Tauri with the documented methodology
-      (next slice, 7b).
+- [x] Benchmarks vs Electron and Tauri with the documented methodology
+      (7b): minimal empty-window apps on the same machine. Comparison
+      table and reading in `docs/benchmarks.md` — Tauri ~19.7 MB
+      working set / 8 MB exe, Electron ~262 MB / 357.7 MB dist, both
+      vsync-capped; kyro-desktop single-digit MB and uncapped frames.
 - Exit criteria: published comparison table; no leaks under soak.
-  **Leaks: none (soak clean). Comparison table pending.**
+  **Done: leaks none (soak clean), comparison table published.**
 
 ## Phase 8 — Tooling
 

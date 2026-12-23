@@ -44,9 +44,28 @@ framebuffers are freed with the window); no handle growth.
   windows). Both clipping paths now clamp against `x0`/`y0`; pinned by
   `rect_entirely_right_of_client_is_safe`.
 
-## Comparison vs Electron and Tauri
+## Comparison vs Electron and Tauri (Phase 7b, Dec 2026)
 
-Deferred to the next slice (7b): the same four metrics measured for a
-minimal Electron app and a minimal Tauri app (empty window + one frame
-draw), run with the methodology above. The host numbers here are the
-baseline the comparison table adds to.
+Same machine, same day, minimal empty-window app per framework
+(240x160 window). Electron 45.8.2 (`about:blank` window, marks via its
+own JS timers + process sampling). Tauri 2 (release, `WebviewWindowBuilder`,
+`visible(false)` + `show()`; working set sampled externally). Kyro
+numbers from the tables above. Startup definitions differ slightly:
+kyro measures in-process create->present; Electron/Tauri marks are
+framework events observed from outside the process.
+
+| Metric | kyro-desktop (native) | Tauri 2 (release) | Electron 45.8.2 |
+|--------|-----------------------|-------------------|-----------------|
+| Steady working set, 1 window | single-digit MB (slot framebuffer only) | ~19.7 MB (median of 5) | ~262 MB across 4 processes |
+| Runtime on disk | one small DLL | 8.0 MB exe + system WebView2 | 357.7 MB dist |
+| Frame pacing | uncapped (~0.75 ms/frame at 240x160) | vsync-capped | vsync-capped (16.66 ms measured) |
+| Startup shape | ~35 ms to first present (in-process) | ~40 ms process spawn + webview init | ~155-240 ms app-ready, ~460-700 ms window shown |
+| Handle leaks (soak) | clean (0 GDI, -1 USER over 200 windows) | not measured | not measured |
+
+Reading: the two webview stacks carry a browser runtime, so they cost
+roughly an order of magnitude more memory and (for Electron) disk, and
+neither can render faster than the compositor's vsync. kyro-desktop's
+advantage is structural: no HTML/CSS/JS runtime, direct GDI writes, and
+an uncapped present for apps that want to pace themselves. The honest
+comparison for real apps is feature-for-feature, not empty-window;
+these numbers bound the floor cost of each stack.
