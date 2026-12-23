@@ -138,6 +138,16 @@ until Kyro can call one C function from this library.
       build keeps the watcher alive. Screenshot-based regression tests
       still open (needs a host pixel-read API).
 
+## Language side benefits desktop apps (M36a, 2026-12-23)
+
+- [x] Borrowed parameters (`&T`) shipped in the kyro repo: `fn
+      tick(w: &Window)`-style read-only parameters across the host ABI
+      skip the per-call string/array copies entirely. For desktop apps
+      this means hot loops that pass strings/arrays to user functions
+      (UI text, status lines, item lists) no longer pay the ~220–250 ns
+      boundary copy per call — the borrowed string-pass bench runs 2.7×
+      faster. Checked statically (E0905/E0906).
+
 ## Phase 9 — Cross-platform
 
 - [ ] Linux (X11/Wayland) and macOS backends behind the same ABI;
