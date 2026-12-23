@@ -132,7 +132,11 @@ until Kyro can call one C function from this library.
       (2026-12-23): scaffolds a windowed app (kd_* externs, event loop,
       animated draw), passes `kyro check`, and `kyro build` links it
       against the kyro-desktop host library into a native exe.
-- [ ] Hot-reload-friendly dev loop; screenshot-based regression tests.
+- [x] Hot-reload-friendly dev loop — delivered in the kyro repo's CLI
+      (2026-12-23): `kyro dev <file.kyro>` builds, runs, and watches the
+      entry's directory; any save rebuilds and relaunches, and a failed
+      build keeps the watcher alive. Screenshot-based regression tests
+      still open (needs a host pixel-read API).
 
 ## Phase 9 — Cross-platform
 

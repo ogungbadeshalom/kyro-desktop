@@ -29,8 +29,9 @@ tests, and the Electron/Tauri comparison are published
 ~60 fps target with ~1400 fps uncapped headroom, starts in ~35 ms, and
 soaks clean, against Tauri's ~19.7 MB webview working set and
 Electron's ~262 MB. `examples/viewer` is the exit-criterion app.
-Next: Phase 8 continues (hot-reload dev loop, screenshot tests; the
-`kyro new --desktop` template shipped in the kyro repo's CLI) or Phase 9
+Next: Phase 8 continues (screenshot-based regression tests; the
+`kyro new --desktop` template and the `kyro dev` hot-reload loop
+shipped in the kyro repo's CLI) or Phase 9
 cross-platform. The compiler side (extern declarations in Kyro) lives
 in the [kyro](https://github.com/ogungbadeshalom/kyro) repo.
 
