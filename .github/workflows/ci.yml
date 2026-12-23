@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build
+        run: cargo build --workspace
+      - name: Test
+        run: cargo test --workspace
+
+  linux:
+    # Type-checks the crate cross-platform: the Windows backend vanishes
+    # (cfg(windows)) and the stub backend must export the same kd_* ABI.
+    # Real Linux rendering is future work; this pins the ABI contract.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check (cross-platform ABI compile)
+        run: cargo check --workspace
