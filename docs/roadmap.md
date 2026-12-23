@@ -126,10 +126,13 @@ until Kyro can call one C function from this library.
 - Exit criteria: published comparison table; no leaks under soak.
   **Done: leaks none (soak clean), comparison table published.**
 
-## Phase 8 — Tooling
+## Phase 8 - Tooling
 
-- [ ] `kyro new --desktop` template; hot-reload-friendly dev loop;
-      screenshot-based regression tests.
+- [x] `kyro new --desktop` template — delivered in the kyro repo's CLI
+      (2026-12-23): scaffolds a windowed app (kd_* externs, event loop,
+      animated draw), passes `kyro check`, and `kyro build` links it
+      against the kyro-desktop host library into a native exe.
+- [ ] Hot-reload-friendly dev loop; screenshot-based regression tests.
 
 ## Phase 9 — Cross-platform
 
