@@ -23,11 +23,14 @@ Docs: [docs/architecture.md](docs/architecture.md) —
 [ADR-0001](docs/decisions/0001-c-abi-host-boundary.md) —
 [ADR-0002](docs/decisions/0002-windows-rs-dependency.md).
 
-Status: Phase 2 (GDI rendering) complete — a Kyro app opens a real
-window, draws animated rectangles, text, and lines at ~60 fps, and
-closes cleanly. The compiler side (extern
-declarations in Kyro) lives in the [kyro](https://github.com/ogungbadeshalom/kyro)
-repo.
+Status: Phase 6 (native OS integration) complete — a Kyro app opens a
+real window and renders at ~60 fps (Phase 2), lays out components with
+buttons and text input (Phases 3–5), and reads files via the native
+open-file dialog and the clipboard (Phase 6); `examples/viewer` is the
+exit-criterion app. Next: Phase 7 (performance and stability: profiling
+harness, benchmarks vs Electron/Tauri, leak tests). The compiler side
+(extern declarations in Kyro) lives in the
+[kyro](https://github.com/ogungbadeshalom/kyro) repo.
 
 ## License
 

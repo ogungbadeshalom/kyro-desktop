@@ -35,9 +35,10 @@ The Kyro side and the Rust host meet at a **small stable C ABI**:
 - **Framework objects are integer handles** (`kd_window_create` returns a
   `WindowId: Int`; every call takes it back). The Rust side keeps the real
   object in a table. Handles are never reused.
-- **Strings cross one-way** (Kyro -> host) as UTF-8 `const char*`; the host
-  never returns strings in Phase 0-6 (text rendering goes through host
-  functions that measure/draw).
+- **Strings cross one-way** (Kyro -> host) as UTF-8 `const char*`. Since
+  Phase 6, the host can also return borrowed `const char*` (file paths,
+  clipboard text, slot text); the Kyro call site copies the pointer at
+  once (`kyro_str_copy`), so Kyro never holds host memory.
 - **Polling, not callbacks** — Kyro has no closures or function pointers.
   `kd_window_poll` returns an event record as a small set of out-parameters
   / a status Int the app switches on.
