@@ -38,7 +38,9 @@ rendering backends are the remaining work. The language side keeps
 growing for real apps: borrowed `&T` parameters (M36a) and file I/O,
 environment, and time builtins (M37–M40: read_file/write_file/
 append_file/file_exists/read_dir/env_get/remove_file/now_unix/
-now_ms/sleep_ms). The compiler side (extern declarations in Kyro)
+now_ms/sleep_ms) — the native runtime has POSIX flavors of the
+time and directory helpers, so the same programs build on Linux.
+The compiler side (extern declarations in Kyro)
 lives in the [kyro](https://github.com/ogungbadeshalom/kyro) repo.
 
 ## License
