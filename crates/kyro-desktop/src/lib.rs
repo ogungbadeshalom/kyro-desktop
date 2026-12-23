@@ -39,3 +39,7 @@ pub use os::{
     kd_alert, kd_clipboard_has_text, kd_clipboard_read, kd_clipboard_write, kd_file_open,
     kd_file_read, kd_slot_line, kd_slot_line_count, kd_slot_text, kd_system_color,
 };
+
+/// Phase 7 profiling hooks: process-level counters the bench harness and
+/// soak tests read (working-set memory, live GUI handle counts).
+pub mod prof;

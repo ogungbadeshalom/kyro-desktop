@@ -57,10 +57,10 @@ pub unsafe extern "C" fn kd_draw_rect(handle: i64, x: i64, y: i64, width: i64, h
         let px = bgra(color);
         let x0 = x.max(0);
         let y0 = y.max(0);
-        let x1 = (x + width).min(w);
-        let y1 = (y + height).min(h);
+        let x1 = (x + width).min(w).max(x0);
+        let y1 = (y + height).min(h).max(y0);
         for row in y0..y1 {
-            let start = (row * w + x0) as usize;
+            let start = (row * w + x0).min(row * w + w) as usize;
             slot.framebuffer[start..start + (x1 - x0) as usize].fill(px);
         }
     });

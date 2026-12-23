@@ -360,3 +360,162 @@ fn system_colors_are_valid_0xrrggbb_values() {
     assert_eq!(unsafe { crate::kd_system_color(99) }, face);
 }
 
+
+// ---- Phase 7: stability (leaks, close/resume) ----
+
+/// User + GDI object handle counts for this process (Phase 7 leak
+/// probes). GetGuiResources is the standard Win32 leak detector for UI
+/// code: any window, DC, font, brush, or region we leak shows up here.
+fn gui_resources(gdi: bool) -> u32 {
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::Threading::{GetGuiResources, GR_GDIOBJECTS, GR_USEROBJECTS};
+    // Current-process pseudo-handle; GetGuiResources accepts it.
+    let process = HANDLE(-1isize as *mut core::ffi::c_void);
+    unsafe { GetGuiResources(process, if gdi { GR_GDIOBJECTS } else { GR_USEROBJECTS }) }
+}
+
+/// Create/destroy many windows: GDI user objects (window class regs,
+/// windows, fonts created per paint) must not grow. GetGuiResources
+/// fluctuates by a few objects from other machinery, so allow slack.
+#[test]
+fn create_destroy_windows_leak_no_user_handles() {
+    let before = gui_resources(false);
+    for _ in 0..50 {
+        let h = unsafe { crate::kd_window_create(c"leak".as_ptr(), 32, 24) };
+        assert_ne!(h, 0);
+        unsafe { crate::kd_window_destroy(h) };
+    }
+    let after = gui_resources(false);
+    assert!(
+        after <= before + 10,
+        "user objects grew {before} -> {after} across 50 create/destroy cycles"
+    );
+}
+
+/// Draw calls allocate GDI objects (text needs a font, paint needs
+/// DCs); destroy must release them. Slack of 10 absorbs unrelated
+/// system allocations in this process.
+#[test]
+fn draw_heavy_windows_leak_no_gdi_handles() {
+    let before = gui_resources(true);
+    for _ in 0..25 {
+        let h = unsafe { crate::kd_window_create(c"gdi".as_ptr(), 64, 48) };
+        unsafe {
+            crate::kd_draw_clear(h, 0x112233);
+            crate::kd_draw_rect(h, 0, 0, 10, 10, 0xFF0000);
+            crate::kd_draw_line(h, 0, 0, 63, 47, 0xFFFFFF);
+            crate::kd_draw_text(h, 2, 2, c"leak".as_ptr());
+            crate::kd_draw_present(h);
+        }
+        unsafe { crate::kd_window_destroy(h) };
+    }
+    let after = gui_resources(true);
+    assert!(
+        after <= before + 10,
+        "GDI objects grew {before} -> {after} across 25 draw-heavy windows"
+    );
+}
+
+/// Double destroy must be a safe no-op (second call sees a dead handle).
+#[test]
+fn double_destroy_is_safe() {
+    let h = unsafe { crate::kd_window_create(c"twice".as_ptr(), 32, 24) };
+    unsafe { crate::kd_window_destroy(h) };
+    unsafe { crate::kd_window_destroy(h) };
+    assert_eq!(unsafe { crate::kd_window_poll(h) }, 0, "dead handle must poll as no-event");
+    assert!(!unsafe { crate::kd_window_should_close(h) }, "dead handle reads false");
+}
+
+/// Use-after-destroy through every read API: all dead-handle paths stay
+/// safe (crash-free resume criterion). Also destroy while events are
+/// pending.
+#[test]
+fn use_after_destroy_is_safe_across_the_surface() {
+    let h = unsafe { crate::kd_window_create(c"uaf".as_ptr(), 32, 24) };
+    let hwnd = crate::window::hwnd_of(h);
+    assert_ne!(hwnd, 0);
+    unsafe {
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::SendMessageW;
+        // Queue events so destroy races pending state, then destroy.
+        SendMessageW(
+            windows::Win32::Foundation::HWND(hwnd as *mut _),
+            0x0200, // WM_MOUSEMOVE
+            Some(WPARAM(0)),
+            Some(LPARAM((5 << 16 | 7) as i32 as isize)),
+        );
+    }
+    unsafe { crate::kd_window_destroy(h) };
+    assert_eq!(unsafe { crate::kd_window_poll(h) }, 0);
+    assert_eq!(unsafe { crate::kd_event_int(h, 0) }, 0);
+    assert_eq!(unsafe { crate::kd_window_size(h, 0) }, 0);
+    assert_eq!(unsafe { crate::kd_window_size(h, 1) }, 0);
+    assert!(!unsafe { crate::kd_window_focus(h) });
+    assert!(!unsafe { crate::kd_window_should_close(h) });
+    unsafe { crate::kd_draw_clear(h, 0x000000) };
+    unsafe { crate::kd_draw_present(h) };
+    assert_eq!(unsafe { crate::kd_text_width(h, c"x".as_ptr()) }, 0);
+    assert!(!unsafe { crate::kd_file_open(h) });
+    assert!(!unsafe { crate::kd_file_read(h, c"nope".as_ptr()) });
+    assert!(!unsafe { crate::kd_clipboard_read(h) });
+    assert_eq!(unsafe { crate::kd_slot_line(h, 0) }, false);
+    assert_eq!(unsafe { crate::kd_slot_line_count(h) }, 0);
+    unsafe {
+        let borrowed = core::ffi::CStr::from_ptr(crate::kd_slot_text(h));
+        assert_eq!(borrowed.to_str().unwrap(), "");
+    }
+    assert_eq!(unsafe { crate::kd_system_color(0) } & !0xFFFFFF, 0);
+}
+
+/// Close, then destroy while the close flag is pending; a fresh window
+/// created afterwards must work normally (resume).
+#[test]
+fn close_then_recreate_resumes_normally() {
+    for round in 0..3 {
+        let h = unsafe { crate::kd_window_create(c"resume".as_ptr(), 32, 24) };
+        assert_ne!(h, 0);
+        unsafe { crate::kd_window_show(h) };
+        unsafe { crate::kd_window_request_close(h) };
+        // Poll until close surfaces (tag 1), then destroy mid-flight.
+        let mut saw_close = false;
+        for _ in 0..10 {
+            if unsafe { crate::kd_window_poll(h) } == 1 {
+                saw_close = true;
+                break;
+            }
+        }
+        assert!(saw_close, "round {round}: close flag must surface");
+        unsafe { crate::kd_window_destroy(h) };
+
+        // A fresh window draws and measures like nothing happened.
+        let fresh = unsafe { crate::kd_window_create(c"fresh".as_ptr(), 40, 30) };
+        assert_ne!(fresh, 0, "round {round}: recreate after close/destroy must give a live handle");
+        unsafe { crate::kd_draw_clear(fresh, 0x00FF00) };
+        assert_eq!(crate::draw::pixel(fresh, 0, 0), Some(0xFF00FF00), "round {round}: fresh window must render");
+        assert!(unsafe { crate::kd_text_width(fresh, c"ok".as_ptr()) } > 0);
+        unsafe { crate::kd_window_destroy(fresh) };
+    }
+}
+/// Regression (found by the Phase 7 prof harness): a rect entirely
+/// right of the client area made `x1 - x0` negative; `as usize` turned
+/// it huge and the fill panicked. Clipping must clamp against x0/y0.
+#[test]
+fn rect_entirely_right_of_client_is_safe() {
+    let h = unsafe { crate::kd_window_create(c"clip".as_ptr(), 32, 24) };
+    unsafe { crate::kd_draw_clear(h, 0xFFFFFF) };
+    // x0 = 30 clamps to 30; x1 = min(30+8, 32) = 32... but with a window
+    // whose client is SMALLER than x0, the old code underflowed.
+    let tiny = unsafe { crate::kd_window_create(c"tiny".as_ptr(), 8, 8) };
+    for (x, y) in [(20, 3), (3, 20), (20, 20), (100, 100)] {
+        unsafe { crate::kd_draw_rect(tiny, x, y, 8, 8, 0xFF0000) };
+        unsafe { crate::kd_draw_rect(h, x, y, 8, 8, 0x0000FF) };
+    }
+    // Same for lines and text off every edge.
+    unsafe {
+        crate::kd_draw_line(tiny, 50, 50, 90, 90, 0xFFFFFF);
+        crate::kd_draw_text(tiny, 50, 50, c"off".as_ptr());
+    }
+    assert_eq!(crate::draw::pixel(h, 31, 23), Some(0xFFFFFFFF), "big window untouched by off-screen rects");
+    unsafe { crate::kd_window_destroy(h) };
+    unsafe { crate::kd_window_destroy(tiny) };
+}

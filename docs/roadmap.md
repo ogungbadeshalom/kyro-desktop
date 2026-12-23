@@ -109,10 +109,19 @@ until Kyro can call one C function from this library.
 
 ## Phase 7 — Performance and stability
 
-- [ ] Profiling harness (startup, memory, frame time, input latency);
-      benchmarks vs Electron and Tauri with the documented methodology;
-      crash-free close/resume; handle-leak tests.
+- [x] Profiling harness (`crates/kyro-desktop/examples/prof.rs` +
+      `src/prof.rs` counters): startup to first present, frame time,
+      poll cost, working-set memory, GDI/USER handle soak. Methodology
+      and first numbers in `docs/benchmarks.md`.
+- [x] Stability: handle-leak tests (GetGuiResources across create /
+      draw / destroy soaks), double-destroy and use-after-destroy
+      safety across the ABI surface, close-then-recreate round trips.
+      Regression found and fixed: `kd_draw_rect` panicked on rects
+      entirely right of / below the client area (clip underflow).
+- [ ] Benchmarks vs Electron and Tauri with the documented methodology
+      (next slice, 7b).
 - Exit criteria: published comparison table; no leaks under soak.
+  **Leaks: none (soak clean). Comparison table pending.**
 
 ## Phase 8 — Tooling
 

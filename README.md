@@ -23,12 +23,15 @@ Docs: [docs/architecture.md](docs/architecture.md) —
 [ADR-0001](docs/decisions/0001-c-abi-host-boundary.md) —
 [ADR-0002](docs/decisions/0002-windows-rs-dependency.md).
 
-Status: Phase 6 (native OS integration) complete — a Kyro app opens a
-real window and renders at ~60 fps (Phase 2), lays out components with
-buttons and text input (Phases 3–5), and reads files via the native
-open-file dialog and the clipboard (Phase 6); `examples/viewer` is the
-exit-criterion app. Next: Phase 7 (performance and stability: profiling
-harness, benchmarks vs Electron/Tauri, leak tests). The compiler side
+Status: Phase 7 (performance and stability) in progress, harness and
+leak tests done - a Kyro app opens a real window and renders at ~60 fps
+(Phase 2), lays out components with buttons and text input (Phases
+3-5), and reads files via the native open-file dialog and the clipboard
+(Phase 6); `examples/viewer` is the exit-criterion app. The Phase 7
+profiling harness (`examples/prof.rs`) measured ~35 ms startup to first
+present, ~1400 fps uncapped frame rate, and a leak-clean 200-window
+soak (docs/benchmarks.md); a rect-clipping panic it found is fixed.
+Next: Phase 7b (benchmarks vs Electron/Tauri). The compiler side
 (extern declarations in Kyro) lives in the
 [kyro](https://github.com/ogungbadeshalom/kyro) repo.
 
