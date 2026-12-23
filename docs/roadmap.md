@@ -167,6 +167,12 @@ until Kyro can call one C function from this library.
       symbol drift is caught. Real rendering/GDI stays Windows-only —
       real Linux/macOS backends behind the same ABI are the remaining
       work; macOS not yet checked.
+- [x] Language-side Linux portability (9a, 2026-12-23): the kyro repo's
+      CI linux job runs the full portable test subset green — the native
+      codegen pipeline needed three fixes: Win32 runtime helpers
+      (time/read_dir) split behind cfg, `-lm` + `-no-pie` on Linux
+      links, and `lld` (not `lld-link`) for ReleaseLto. Windows jobs run
+      the complete suite incl. native + host-library extern tests.
 - [ ] Linux (X11/Wayland) and macOS backends behind the same ABI;
       per-platform CI.
 - Exit criteria: the window example builds and runs unchanged on all three

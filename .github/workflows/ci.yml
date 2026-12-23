@@ -26,3 +26,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Check (cross-platform ABI compile)
         run: cargo check --workspace
+
+  macos:
+    # Proves the ABI split compiles on a third platform (the runtime
+    # helpers' POSIX flavors — gettimeofday/nanosleep/opendir — are what
+    # a macOS Kyro build would use).
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check (cross-platform ABI compile)
+        run: cargo check --workspace
