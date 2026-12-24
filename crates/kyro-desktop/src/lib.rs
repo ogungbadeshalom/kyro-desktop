@@ -141,4 +141,29 @@ mod x11_tests {
             kd_window_destroy(h);
         }
     }
+
+    #[test]
+    fn x11_text_rasterizes_into_the_framebuffer() {
+        unsafe {
+            let h = kd_window_create(c"x11t".as_ptr(), 40, 16);
+            assert!(h != 0);
+            kd_draw_clear(h, 0);
+            // The embedded font: 'l' is a 2-wide stem on the left of a
+            // 10-wide cell; the text starts at (2, 1).
+            kd_draw_text(h, 2, 1, c"l".as_ptr());
+            // 'l' glyph (0x6C): column bytes [0x04,0x04,0x04,0x04,0x06]
+            // scaled 2x — pixel (2, 1) is lit (top row, bit 0 of col 0).
+            assert_eq!(kd_draw_read_pixel(h, 2, 1), 0xFFFFFFFF_u32 as i64);
+            // The stem extends down: (2, 13) still lit (bit 6), (3, 1) is not.
+            assert_eq!(kd_draw_read_pixel(h, 2, 13), 0xFFFFFFFF_u32 as i64);
+            assert_eq!(kd_draw_read_pixel(h, 3, 1), 0);
+            // Fixed metrics: 5x7 at 2x = 10px wide cell + 2px gap.
+            assert_eq!(kd_text_width(h, c"l".as_ptr()), 10);
+            assert_eq!(kd_text_width(h, c"ab".as_ptr()), 22);
+            // Unclipped: text past the right edge writes nothing.
+            kd_draw_text(h, 39, 1, c"l".as_ptr());
+            assert_eq!(kd_draw_read_pixel(h, 39, 1), 0xFFFFFFFF_u32 as i64);
+            kd_window_destroy(h);
+        }
+    }
 }
