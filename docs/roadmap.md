@@ -173,10 +173,16 @@ until Kyro can call one C function from this library.
       (time/read_dir) split behind cfg, `-lm` + `-no-pie` on Linux
       links, and `lld` (not `lld-link`) for ReleaseLto. Windows jobs run
       the complete suite incl. native + host-library extern tests.
-- [ ] Linux (X11/Wayland) and macOS backends behind the same ABI;
-      per-platform CI.
+- [x] Linux (X11) windowing/drawing backend behind the same ABI (9b):
+      pixel core (clear/rect/line/read_pixel/read_pixels/present) via
+      x11rb pure-Rust X client; event loop (close/mouse/key/focus/resize)
+      in kd_window_poll; framebuffer model identical to Windows so
+      checksum-style tests work unchanged. OS integrations (dialogs,
+      clipboard, text) remain stubs on Linux for now. CI: the ubuntu job
+      runs the backend headless under xvfb. macOS stays stub-checked.
 - Exit criteria: the window example builds and runs unchanged on all three
-      platforms.
+      platforms. **Linux pixel core runs in CI (xvfb); Windows full;
+      macOS ABI-check only.**
 
 Deferred until the phases above land: GPU renderer swap (D2D), text
 shaping/complex scripts, accessibility tree, multi-window, threads.

@@ -52,12 +52,33 @@ pub use os::{
 #[cfg(windows)]
 pub mod prof;
 
-// Non-Windows: the same ABI surface backed by conservative stubs.
-// `cargo check` on CI keeps this in sync with the Windows surface.
+// Non-Windows: the same ABI surface. Linux gets a real X11 backend for
+// windowing/drawing (Phase 9) plus conservative stubs for the OS
+// integrations not yet ported (dialogs/clipboard); everything else gets
+// all-stub. `cargo check` on CI keeps the stub surface in sync with the
+// Windows surface.
+#[cfg(target_os = "linux")]
+mod x11;
+
+#[cfg(target_os = "linux")]
+pub use x11::{
+    kd_draw_clear, kd_draw_line, kd_draw_present, kd_draw_read_pixel, kd_draw_read_pixels,
+    kd_draw_rect, kd_draw_text, kd_event_int, kd_frame_wait, kd_text_width,
+    kd_window_create, kd_window_destroy, kd_window_focus, kd_window_poll,
+    kd_window_request_close, kd_window_should_close, kd_window_show, kd_window_size,
+};
+
+// OS integrations not yet ported to X11 (v1): the stubs stand in.
+#[cfg(target_os = "linux")]
+pub use stubs::{
+    kd_alert, kd_clipboard_has_text, kd_clipboard_read, kd_clipboard_write, kd_file_open,
+    kd_file_read, kd_slot_line, kd_slot_line_count, kd_slot_text, kd_system_color,
+};
+
 #[cfg(not(windows))]
 mod stubs;
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub use stubs::{
     kd_alert, kd_clipboard_has_text, kd_clipboard_read, kd_clipboard_write, kd_draw_clear,
     kd_draw_line, kd_draw_present, kd_draw_read_pixel, kd_draw_read_pixels, kd_draw_rect,
@@ -80,5 +101,44 @@ pub mod prof {
 
     pub fn user_objects() -> u32 {
         0
+    }
+}
+
+// X11-backend tests: run only on Linux under a display (CI uses
+// xvfb-run). Same expectations as the Windows framebuffer tests.
+#[cfg(all(target_os = "linux", test))]
+mod x11_tests {
+    use super::*;
+
+    #[test]
+    fn x11_window_clears_and_reads_pixels() {
+        unsafe {
+            let h = kd_window_create(c"x11t".as_ptr(), 8, 6);
+            assert!(h != 0, "window create failed (is DISPLAY set?)");
+            kd_window_show(h);
+            kd_draw_clear(h, 0x112233);
+            kd_draw_rect(h, 1, 1, 3, 2, 0xFF0000);
+            // Reading the software framebuffer needs no present round trip.
+            assert_eq!(kd_draw_read_pixel(h, 0, 0), 0xFF112233_u32 as i64);
+            assert_eq!(kd_draw_read_pixel(h, 1, 1), 0xFFFF0000_u32 as i64);
+            assert_eq!(kd_draw_read_pixel(h, 9, 9), -1);
+            kd_window_destroy(h);
+        }
+    }
+
+    #[test]
+    fn x11_poll_survives_headless_and_reports_close() {
+        unsafe {
+            let h = kd_window_create(c"x11p".as_ptr(), 8, 6);
+            assert!(h != 0);
+            kd_window_show(h);
+            // No events under xvfb without input; poll returns TAG_NONE (0).
+            let tag = kd_window_poll(h);
+            assert_eq!(tag, 0);
+            kd_window_request_close(h);
+            let tag = kd_window_poll(h);
+            assert_eq!(tag, 1);
+            kd_window_destroy(h);
+        }
     }
 }

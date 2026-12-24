@@ -17,15 +17,22 @@ jobs:
         run: cargo test --workspace
 
   linux:
-    # Type-checks the crate cross-platform: the Windows backend vanishes
-    # (cfg(windows)) and the stub backend must export the same kd_* ABI.
-    # Real Linux rendering is future work; this pins the ABI contract.
+    # Real Linux rendering: the X11 backend (src/x11.rs) runs headless
+    # under xvfb — windows are created, pixels are drawn and read back.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Check (cross-platform ABI compile)
-        run: cargo check --workspace
+      - name: Install xvfb (headless X server)
+        run: sudo apt-get update && sudo apt-get install -y xvfb
+      - name: Test (X11 backend under xvfb)
+        run: xvfb-run -a cargo test --workspace
+      - name: Relay failures as annotations (logs are admin-gated)
+        if: failure()
+        run: |
+          cargo test --workspace -- --test-threads=1 2>&1 | tail -120 > kd-linux-failure.txt
+          grep -E "panicked|Diagnostic|E0[0-9]+|error:|assertion|left:|right:" kd-linux-failure.txt | head -25 | while IFS= read -r line; do echo "::error::${line:0:300}"; done
+          exit 0
 
   macos:
     # Proves the ABI split compiles on a third platform (the runtime
