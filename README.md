@@ -38,6 +38,11 @@ I/O, environment, and time builtins (M37–M40: read_file/write_file/
 append_file/file_exists/read_dir/env_get/remove_file/now_unix/
 now_ms/sleep_ms) — the native runtime has POSIX flavors of the
 time and directory helpers, so the same programs build on Linux.
+The gallery example now includes a Kyro-side widget kit
+(button/checkbox/label/text_input with click hit-testing and focus
+handling) that runs identically on Windows and X11 — and its widget
+functions take borrowed `&String` params, the first real-world use
+of M36a borrows (widgets measure text, then draw it).
 The compiler side (extern declarations in Kyro)
 lives in the [kyro](https://github.com/ogungbadeshalom/kyro) repo.
 
